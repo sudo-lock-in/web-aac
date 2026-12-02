@@ -11,7 +11,7 @@
 
 > This website provides non-verbal and semi-verbal indiviuals with a free and open source Augmentative and Alternative Communication (AAC) platform.
 
-**Author:** AJ Thompson · **Course:** CMP 464/343 Product 1 · **Last updated:** 10/21/26
+**Author:** AJ Thompson · **Course:** CMP 464/343 Product 1/2 · **Last updated:** 12/2/26
 
 ---
 

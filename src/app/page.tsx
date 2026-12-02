@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
 
 type Word = {
   label: string;
@@ -44,11 +44,58 @@ const categories: Record<string, Word[]> = {
 };
 
 const categoryNames = Object.keys(categories);
+const customSymbols = ["＋", "❤️", "🏠", "🚗", "💧", "🍽️", "🧸", "📱", "🚻", "⭐"];
+const customColors = ["coral", "sun", "mint", "sky", "lavender", "peach"];
+const customWordsStorageKey = "web-aac-custom-words";
+const customWordsEvent = "web-aac-custom-words-change";
+
+function subscribeToCustomWords(onStoreChange: () => void) {
+  window.addEventListener(customWordsEvent, onStoreChange);
+  window.addEventListener("storage", onStoreChange);
+  return () => {
+    window.removeEventListener(customWordsEvent, onStoreChange);
+    window.removeEventListener("storage", onStoreChange);
+  };
+}
+
+function getCustomWordsSnapshot() {
+  try {
+    return window.localStorage.getItem(customWordsStorageKey) ?? "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function parseCustomWords(snapshot: string): Word[] {
+  try {
+    const words: unknown = JSON.parse(snapshot);
+    if (!Array.isArray(words)) return [];
+    return words.filter((word): word is Word =>
+      typeof word?.label === "string" && typeof word?.icon === "string" && customColors.includes(word?.color),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomWords(words: Word[]) {
+  window.localStorage.setItem(customWordsStorageKey, JSON.stringify(words));
+  window.dispatchEvent(new Event(customWordsEvent));
+}
 
 export default function Home() {
   const [activeCategory, setActiveCategory] = useState(categoryNames[0]);
   const [phrase, setPhrase] = useState<Word[]>([]);
   const [lastSpoken, setLastSpoken] = useState("Ready to speak");
+  const customWordsSnapshot = useSyncExternalStore(
+    subscribeToCustomWords,
+    getCustomWordsSnapshot,
+    () => "[]",
+  );
+  const customWords = parseCustomWords(customWordsSnapshot);
+  const [customLabel, setCustomLabel] = useState("");
+  const [customIcon, setCustomIcon] = useState(customSymbols[0]);
+  const [customColor, setCustomColor] = useState(customColors[2]);
 
   function speak(text: string) {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -68,27 +115,20 @@ export default function Home() {
     speak(phrase.map((word) => word.label).join(" "));
   }
 
+  function addCustomWord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const label = customLabel.trim();
+    if (!label) return;
+    saveCustomWords([...customWords, { label, icon: customIcon, color: customColor }]);
+    setCustomLabel("");
+    setActiveCategory("Custom");
+  }
+
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="brand" href="#top" aria-label="Web AAC home">
-          <span className="brand-mark">✦</span>
-          <span>web <span className="brand-accent">aac</span></span>
-        </a>
-        <div className="topbar-actions">
-          <span className="offline-pill"><span className="status-dot" /> Works offline</span>
-          <button className="icon-button" aria-label="Open settings">⚙</button>
-        </div>
+        <span className="brand">Web AAC</span>
       </header>
-
-      <section className="intro" id="top">
-        <div>
-          <p className="eyebrow">MY COMMUNICATION BOARD</p>
-          <h1>What would you like to say?</h1>
-          <p className="intro-copy">Tap a word to hear it out loud. Build a phrase one idea at a time.</p>
-        </div>
-        <div className="today-note"><span>☀</span><strong>Good morning</strong><small>Let&apos;s find your voice.</small></div>
-      </section>
 
       <section className="phrase-panel" aria-label="Your phrase">
         <div className="phrase-heading"><span>Your phrase</span><span className="phrase-count">{phrase.length} {phrase.length === 1 ? "word" : "words"}</span></div>
@@ -105,15 +145,41 @@ export default function Home() {
       </section>
 
       <section className="board-section" aria-label="Word categories">
+        <form className="custom-word-form" onSubmit={addCustomWord}>
+          <label className="custom-field">
+            <span>Add a word</span>
+            <input maxLength={40} onChange={(event) => setCustomLabel(event.target.value)} placeholder="Type a word or short phrase" value={customLabel} />
+          </label>
+          <label className="custom-field custom-symbol-field">
+            <span>Symbol</span>
+            <select aria-label="Symbol" onChange={(event) => setCustomIcon(event.target.value)} value={customIcon}>
+              {customSymbols.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
+            </select>
+          </label>
+          <label className="custom-field custom-color-field">
+            <span>Color</span>
+            <select aria-label="Color" onChange={(event) => setCustomColor(event.target.value)} value={customColor}>
+              {customColors.map((color) => <option key={color} value={color}>{color[0].toUpperCase() + color.slice(1)}</option>)}
+            </select>
+          </label>
+          <button className="add-word-button" disabled={!customLabel.trim()} type="submit">Add</button>
+        </form>
         <nav className="category-tabs" aria-label="Word categories">
-          {categoryNames.map((category) => <button className={activeCategory === category ? "category-tab active" : "category-tab"} key={category} onClick={() => setActiveCategory(category)}>{category}</button>)}
+          {[...categoryNames, "Custom"].map((category) => <button className={activeCategory === category ? "category-tab active" : "category-tab"} key={category} onClick={() => setActiveCategory(category)}>{category}</button>)}
         </nav>
         <div className="word-grid">
-          {categories[activeCategory].map((word) => <button className={`word-card ${word.color}`} key={word.label} onClick={() => addWord(word)}><span className="word-icon">{word.icon}</span><span>{word.label}</span><span className="card-sound">)))</span></button>)}
+          {activeCategory === "Custom" && customWords.length === 0 && <p className="empty-custom-state">No custom words yet.</p>}
+          {activeCategory === "Custom" && customWords.map((word, index) => (
+            <div className={`custom-word-card ${word.color}`} key={`${word.label}-${index}`}>
+              <button className="custom-word-choice" onClick={() => addWord(word)} type="button">
+                <span className="word-icon">{word.icon}</span><span>{word.label}</span><span className="card-sound">)))</span>
+              </button>
+              <button aria-label={`Remove ${word.label}`} className="remove-word-button" onClick={() => saveCustomWords(customWords.filter((_, wordIndex) => wordIndex !== index))} type="button">×</button>
+            </div>
+          ))}
+          {activeCategory !== "Custom" && categories[activeCategory].map((word) => <button className={`word-card ${word.color}`} key={word.label} onClick={() => addWord(word)}><span className="word-icon">{word.icon}</span><span>{word.label}</span><span className="card-sound">)))</span></button>)}
         </div>
       </section>
-
-      <footer><span>Web AAC</span> is a free, open-source communication board.</footer>
     </main>
   );
 }
